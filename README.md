@@ -8,6 +8,50 @@ Entry for the [make.fun](https://make.fun) bounty **Vibration Trend Classificati
 
 This is the v2 entry. It supersedes the v1 entry (submitted 30 Nov 2026): same dev score (8/8) and +7 cases on the harder synthetic suite (76/98 vs 69/98), driven by three changes — transient rejection, a safer glitch rule, and a two-segment fit that re-decides rise vs step. See `main.py` for the details.
 
+## How v2 works
+
+The classifier reads a series in three passes: clean, locate, then
+decide. Cleaning comes first, because a single bad reading can move
+the onset by days, so every cleaning step is deliberately narrow — it
+only removes something the surrounding data itself contradicts.
+
+A step claim is only trusted if the new level actually holds. v2 looks
+at the entire stretch after the candidate onset and takes its median;
+when that median is still sitting on the old baseline, the "step" was
+just a burst that faded — a restart transient or part of a weekly
+cycle — and the series is called `no_change` instead of
+`step_stable`. Checking the whole segment, rather than the first few
+readings, is what makes the rule catch transients that look convincing
+for a day or two and then die away.
+
+Sensor glitches get the same cautious treatment. A reading is thrown
+out only when it stands apart from both of its immediate neighbours
+at once — both the one before it and the one after it. If either
+neighbour agrees with it, the reading stays, because a lone reading
+that its neighbours back up is a real narrow event, not noise. This
+replaced the earlier five-window median filter, which sometimes
+swallowed genuine short spikes.
+
+Once a change is located, v2 double-checks the rise-or-step call with
+a fit instead of trusting the raw post-onset slope. It fits two pieces
+at once: a flat line over the pre-change stretch and a line anchored
+at the change point for everything after it, solved by least squares
+with prefix sums so the whole fit stays linear in the number of
+readings. The slope of that fitted second piece is what decides the
+label — a clearly rising slope means `sustained_rise`, a slope near
+zero means `step_stable`. The fit only votes on the label; it never
+moves the onset and never cancels the change, because both of those
+uses were tried on the synthetic suite and each one lost real cases.
+
+The numbers behind v2: it passes all 8 dev cases, and on a harder
+98-case synthetic suite built to stress the exact failure modes of
+v1 — weekly cycles, slow drift, restart transients, ramps, small
+steps, partial-recovery spikes, sparse sampling, boundary cases for
+the data rules — it gets 76 right where v1 got 69. Combined that is
+84 out of 106 against v1's 77. The classifier is fully deterministic
+(same input, same output, every run), and even a 30,000-reading case
+finishes in 0.15–0.30 seconds against a 1.2-second limit.
+
 ## Input / output
 
 Each `.in` file is one JSON line:
